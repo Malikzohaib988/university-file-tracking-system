@@ -331,7 +331,10 @@ def add_member():
         member_category = request.form.get("member_category", "").strip()
         designation = request.form.get("designation", "").strip()
         system_role = request.form.get("system_role", "").strip().lower()
-        identifier_code = request.form.get("identifier_code", "").strip().upper()
+        identifier_values = [v.strip() for v in request.form.getlist("identifier_code") if v.strip()]
+        raw_staff_code = identifier_values[0] if identifier_values else ""
+        raw_student_reg = request.form.get("registration_number", "").strip() or raw_staff_code
+        identifier_code = (raw_student_reg if member_category == "Student" else raw_staff_code).upper()
         program = request.form.get("program", "").strip().upper()
         academic_semester = request.form.get("academic_semester", "").strip()
         qualification = request.form.get("qualification", "").strip()
@@ -346,6 +349,7 @@ def add_member():
             "designation": designation,
             "system_role": system_role,
             "identifier_code": identifier_code,
+            "registration_number": raw_student_reg.upper(),
             "program": program,
             "academic_semester": academic_semester,
             "qualification": qualification,
