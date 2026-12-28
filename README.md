@@ -349,8 +349,6 @@ python seed_database.py --allow-demo-seed
 ```powershell
 python run_tests.py
 ```
-*Executes all **36 comprehensive unit and integration tests** exclusively against an isolated MongoDB database (`file_tracking_system_test`) and a temporary OS directory for uploaded files — leaving your live `file_tracking_system` database and `static/uploads/` untouched.*
-
 ### G. Database Backup & Restoration (Windows PowerShell)
 - **Create a Timestamped JSON Backup:**
 ```powershell
