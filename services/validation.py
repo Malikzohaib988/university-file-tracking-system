@@ -217,7 +217,7 @@ def validate_designation(designation, department_id=None, category="Academic Sta
             custom = db.custom_designations.find_one({
                 "department_id": dept_oid,
                 "category": category,
-                "designation_name": {"$regex": f"^{cleaned}$", "$options": "i"}
+                "designation_name": {"$regex": f"^{re.escape(cleaned)}$", "$options": "i"}
             })
             if custom:
                 return True, custom.get("designation_name", cleaned), None
