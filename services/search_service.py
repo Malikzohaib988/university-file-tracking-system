@@ -11,6 +11,7 @@ Provides strictly role-authorized, MongoDB-side searching across:
 All authorization checks are enforced on the backend.
 """
 
+from flask import has_request_context, url_for
 from database import get_db, to_object_id
 from services.security_utils import escape_regex
 from services.official_notification_service import build_official_notification_visibility_query
@@ -176,6 +177,7 @@ def perform_global_search(query_str, user, limit_per_section=10):
         ).sort("created_at", -1).limit(limit_per_section)
     )
     for a in matched_apps:
+        app_link = url_for("applications.view", app_id=a.get("application_id")) if has_request_context() else f"/applications/view/{a.get('application_id')}"
         results["applications"].append({
             "application_id": a.get("application_id"),
             "subject": a.get("subject"),
@@ -185,7 +187,7 @@ def perform_global_search(query_str, user, limit_per_section=10):
             "status": a.get("status"),
             "is_closed": a.get("is_closed", False),
             "current_responsible": a.get("current_responsible_user_name") or a.get("current_assigned_to_name") or "Unassigned",
-            "link": f"/applications/view/{a.get('application_id')}"
+            "link": app_link
         })
 
     # =========================================================================
@@ -255,7 +257,10 @@ def perform_global_search(query_str, user, limit_per_section=10):
             sid_str = str(s["_id"])
             stu_rec = stu_rec_map.get(sid_str, {})
             dept_id_key = str(s.get("department_id"))
-            profile_link = "/student/profile" if (user_role == "student" and str(user_id) == sid_str) else f"/applications/member/{sid_str}"
+            if user_role == "student" and str(user_id) == sid_str:
+                profile_link = url_for("student.profile") if has_request_context() else "/student/profile"
+            else:
+                profile_link = url_for("applications.member_profile", user_id=sid_str) if has_request_context() else f"/applications/member/{sid_str}"
             results["students"].append({
                 "id": sid_str,
                 "name": s.get("full_name"),
@@ -299,13 +304,14 @@ def perform_global_search(query_str, user, limit_per_section=10):
     )
     for f in matched_faculty:
         fid_str = str(f["_id"])
+        fac_link = url_for("applications.member_profile", user_id=fid_str) if has_request_context() else f"/applications/member/{fid_str}"
         results["faculty"].append({
             "id": fid_str,
             "name": f.get("full_name"),
             "designation": f.get("designation", "Faculty"),
             "department": f.get("department_name") or dept_cache.get(str(f.get("department_id")), "N/A"),
             "email": f.get("email"),
-            "link": f"/applications/member/{fid_str}"
+            "link": fac_link
         })
 
     # =========================================================================
@@ -340,13 +346,14 @@ def perform_global_search(query_str, user, limit_per_section=10):
     )
     for st in matched_staff:
         stid_str = str(st["_id"])
+        staff_link = url_for("applications.member_profile", user_id=stid_str) if has_request_context() else f"/applications/member/{stid_str}"
         results["staff"].append({
             "id": stid_str,
             "name": st.get("full_name"),
             "designation": st.get("designation", "Staff"),
             "department": st.get("department_name") or dept_cache.get(str(st.get("department_id")), "N/A"),
             "email": st.get("email"),
-            "link": f"/applications/member/{stid_str}"
+            "link": staff_link
         })
 
     # =========================================================================
@@ -369,6 +376,7 @@ def perform_global_search(query_str, user, limit_per_section=10):
         dept_label = "All Departments" if on.get("scope") == "university" else (
             ", ".join(on.get("target_department_names") or []) or on.get("department_name") or "Department"
         )
+        on_link = url_for("official_notifications.view", notification_id=on.get("notification_id")) if has_request_context() else f"/official-notifications/view/{on.get('notification_id')}"
         results["official_notifications"].append({
             "notification_id": on.get("notification_id"),
             "subject": on.get("subject"),
@@ -376,7 +384,7 @@ def perform_global_search(query_str, user, limit_per_section=10):
             "department": dept_label,
             "uploaded_by": on.get("uploaded_by_name"),
             "upload_date": on.get("upload_date").strftime("%d-%b-%Y") if on.get("upload_date") else "",
-            "link": f"/official-notifications/view/{on.get('notification_id')}"
+            "link": on_link
         })
 
     # =========================================================================
@@ -401,6 +409,7 @@ def perform_global_search(query_str, user, limit_per_section=10):
         else:
             nw_dept = nw.get("department_name") or "Department"
 
+        nw_link = url_for("news.view", news_id=nw.get("news_id")) if has_request_context() else f"/news/view/{nw.get('news_id')}"
         results["official_news"].append({
             "news_id": nw.get("news_id"),
             "title": nw.get("title"),
@@ -408,7 +417,7 @@ def perform_global_search(query_str, user, limit_per_section=10):
             "department": nw_dept,
             "priority": nw.get("priority", "Normal"),
             "publish_date": nw.get("publish_date").strftime("%d-%b-%Y") if nw.get("publish_date") else "",
-            "link": f"/news/view/{nw.get('news_id')}"
+            "link": nw_link
         })
 
     results["total_count"] = (

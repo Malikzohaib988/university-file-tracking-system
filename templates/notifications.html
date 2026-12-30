@@ -88,11 +88,11 @@
                         </div>
                         <div class="d-flex align-items-center gap-1">
                             {% if not n.is_read %}
-                            <button type="button" class="btn btn-sm btn-outline-primary mark-single-read py-0 px-2" data-id="{{ n._id }}" title="Mark as read">
+                            <button type="button" class="btn btn-sm btn-outline-primary mark-single-read py-0 px-2" data-id="{{ encrypt_url_id(n._id, 'notif') }}" title="Mark as read">
                                 <i class="bi bi-check2"></i> Read
                             </button>
                             {% else %}
-                            <button type="button" class="btn btn-sm btn-outline-secondary mark-single-unread py-0 px-2" data-id="{{ n._id }}" title="Mark as unread">
+                            <button type="button" class="btn btn-sm btn-outline-secondary mark-single-unread py-0 px-2" data-id="{{ encrypt_url_id(n._id, 'notif') }}" title="Mark as unread">
                                 <i class="bi bi-envelope"></i> Unread
                             </button>
                             {% endif %}

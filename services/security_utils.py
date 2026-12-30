@@ -10,6 +10,7 @@ Provides:
 import os
 import re
 import uuid
+from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 from werkzeug.utils import secure_filename
 
@@ -28,6 +29,32 @@ SAFE_URL_PREFIXES = ("http://", "https://", "/")
 ALLOWED_APP_DOC_EXTENSIONS = {"pdf", "docx", "doc", "xlsx", "xls", "png", "jpg", "jpeg", "txt"}
 ALLOWED_NEWS_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 ALLOWED_NEWS_DOC_EXTENSIONS = {"pdf", "docx", "doc", "xlsx", "xls", "png", "jpg", "jpeg", "txt"}
+
+
+def is_safe_redirect_url(target, request_host_url=None):
+    """
+    Validates redirect destinations against Open Redirect / Phishing attacks.
+    Allows only same-origin URLs or safe single-slash relative paths (blocks '//', '\\', javascript:, etc.).
+    """
+    if not target or not isinstance(target, str):
+        return False
+    cleaned = target.strip()
+    if any(ch in cleaned for ch in ("\r", "\n", "\t", "\\")):
+        return False
+    parsed = urlparse(cleaned)
+    if not parsed.scheme and not parsed.netloc:
+        return cleaned.startswith("/") and not cleaned.startswith("//")
+    if request_host_url and parsed.scheme in ("http", "https"):
+        host_parsed = urlparse(request_host_url)
+        return parsed.netloc == host_parsed.netloc
+    return False
+
+
+def safe_redirect_target(target, fallback, request_host_url=None):
+    """Returns `target` only if it passes same-origin open-redirect validation; else `fallback`."""
+    if is_safe_redirect_url(target, request_host_url=request_host_url):
+        return target.strip()
+    return fallback
 
 
 def escape_regex(text):
@@ -71,9 +98,9 @@ def sanitize_html(raw_html):
                 continue
 
             if tag_name == "a" and lower_attr == "href":
-                href = str(attr_val).strip()
+                href = re.sub(r"[\x00-\x20\x7f]+", "", str(attr_val)).strip()
                 lower_href = href.lower()
-                if not any(lower_href.startswith(prefix) for prefix in SAFE_URL_PREFIXES):
+                if lower_href.startswith("//") or not any(lower_href.startswith(prefix) for prefix in SAFE_URL_PREFIXES):
                     continue
                 new_attrs["href"] = href
                 new_attrs["rel"] = "noopener noreferrer"

@@ -232,7 +232,7 @@ def members():
             stu = student_map.get(uid)
             m["identifier_code"] = stu.get("registration_number") if stu else "N/A"
             m["batch"] = stu.get("academic_semester", "") if stu else ""
-            m["extra_info"] = f"{stu.get('program', '')} &bull; {stu.get('academic_semester', '')}" if stu else ""
+            m["extra_info"] = f"{stu.get('program', '')} • {stu.get('academic_semester', '')}" if stu else ""
             if batch_filter and m.get("batch") != batch_filter:
                 continue
         elif cat == "Academic Staff" or m.get("role") in ["faculty", "hod"]:
@@ -484,7 +484,7 @@ def add_member():
 # ==============================================================================
 # EDIT DEPARTMENT MEMBER
 # ==============================================================================
-@department_admin_bp.route("/members/edit/<user_id>", methods=["GET", "POST"])
+@department_admin_bp.route("/members/edit/<enc_user:user_id>", methods=["GET", "POST"])
 @department_admin_or_hod_required
 def edit_member(user_id):
     """Edits an existing department member's profile and credentials."""
@@ -602,7 +602,7 @@ def edit_member(user_id):
 # ==============================================================================
 # TOGGLE MEMBER ACTIVE STATUS
 # ==============================================================================
-@department_admin_bp.route("/members/toggle/<user_id>", methods=["POST"])
+@department_admin_bp.route("/members/toggle/<enc_user:user_id>", methods=["POST"])
 @department_admin_or_hod_required
 def toggle_member(user_id):
     """Activates or deactivates a member strictly within the HOD's department."""
@@ -634,7 +634,7 @@ def toggle_member(user_id):
 # ==============================================================================
 # RESET MEMBER PASSWORD
 # ==============================================================================
-@department_admin_bp.route("/members/reset-password/<user_id>", methods=["POST"])
+@department_admin_bp.route("/members/reset-password/<enc_user:user_id>", methods=["POST"])
 @department_admin_or_hod_required
 def reset_member_password(user_id):
     """Resets the password of a department member."""
@@ -701,7 +701,7 @@ def custom_designations():
         categories=MEMBER_CATEGORIES
     )
 
-@department_admin_bp.route("/custom-designations/delete/<custom_id>", methods=["POST"])
+@department_admin_bp.route("/custom-designations/delete/<enc_desig:custom_id>", methods=["POST"])
 @department_admin_or_hod_required
 def delete_designation(custom_id):
     """Deletes a custom designation from the HOD's department."""
@@ -745,7 +745,7 @@ def students():
 def add_student():
     return redirect(url_for("department_admin.add_member", category="Student"))
 
-@department_admin_bp.route("/students/advance-semester/<stu_id>", methods=["GET", "POST"])
+@department_admin_bp.route("/students/advance-semester/<enc_stu:stu_id>", methods=["GET", "POST"])
 @department_admin_or_hod_required
 def advance_student_semester(stu_id):
     """Advances a student's semester in place."""
@@ -897,7 +897,7 @@ def applications():
         sort_by=sort_by
     )
 
-@department_admin_bp.route("/assign/<app_id>", methods=["POST"])
+@department_admin_bp.route("/assign/<enc_app:app_id>", methods=["POST"])
 @department_admin_or_hod_required
 def assign_app(app_id):
     """Department Admin assigns application to a faculty or staff member for processing."""
@@ -915,7 +915,7 @@ def assign_app(app_id):
         flash(msg, "danger")
     return redirect(url_for("applications.view", app_id=app_id))
 
-@department_admin_bp.route("/submit-to-hod/<app_id>", methods=["POST"])
+@department_admin_bp.route("/submit-to-hod/<enc_app:app_id>", methods=["POST"])
 @department_admin_or_hod_required
 def submit_to_hod(app_id):
     """Department Admin submits processed application to HOD for formal approval."""
@@ -928,7 +928,7 @@ def submit_to_hod(app_id):
         flash(msg, "danger")
     return redirect(url_for("applications.view", app_id=app_id))
 
-@department_admin_bp.route("/forward/<app_id>", methods=["POST"])
+@department_admin_bp.route("/forward/<enc_app:app_id>", methods=["POST"])
 @department_admin_or_hod_required
 def forward_app(app_id):
     """
@@ -938,7 +938,7 @@ def forward_app(app_id):
     flash("Cross-department forwarding is authorized exclusively by the Head of Department (HOD).", "warning")
     return redirect(url_for("applications.view", app_id=app_id))
 
-@department_admin_bp.route("/complete/<app_id>", methods=["POST"])
+@department_admin_bp.route("/complete/<enc_app:app_id>", methods=["POST"])
 @department_admin_or_hod_required
 def complete_app(app_id):
     """

@@ -1,4 +1,5 @@
 import os
+import re
 from pymongo import MongoClient, ASCENDING, DESCENDING
 from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
 from bson.objectid import ObjectId
@@ -7,19 +8,26 @@ from config import Config
 _client = None
 _db = None
 
+def mask_mongo_uri(uri):
+    """Masks embedded username:password credentials before logging MongoDB URIs."""
+    if not uri or not isinstance(uri, str):
+        return ""
+    return re.sub(r"(mongodb(?:\+srv)?://)([^:@/]+):([^@/]+)@", r"\1***:***@", uri)
+
+
 def get_client():
     """Returns a singleton PyMongo MongoClient instance."""
     global _client
     if _client is None:
         try:
-            _client = MongoClient(Config.MONGO_URI, serverSelectionTimeoutMS=3000)
+            _client = MongoClient(Config.MONGO_URI, serverSelectionTimeoutMS=10000)
             # Ping database to verify connection
             _client.admin.command('ping')
         except (ConnectionFailure, ServerSelectionTimeoutError) as err:
             print("\n" + "=" * 70)
-            print("[ERROR] Cannot connect to local MongoDB Server!")
-            print(f"Connection URI: {Config.MONGO_URI}")
-            print("Please ensure MongoDB Community Server is installed and running.")
+            print("[ERROR] Cannot connect to MongoDB Server!")
+            print(f"Connection URI: {mask_mongo_uri(Config.MONGO_URI)}")
+            print("Please ensure MongoDB Server is running and credentials/IP allowlist are valid.")
             print("Windows Tip: Open PowerShell as Admin and run: Start-Service MongoDB")
             print("Or check Windows Services (services.msc) -> MongoDB Server")
             print("=" * 70 + "\n")
@@ -37,7 +45,7 @@ def get_db():
 def check_mongo_connection():
     """Checks if the local MongoDB server is responding."""
     try:
-        with MongoClient(Config.MONGO_URI, serverSelectionTimeoutMS=2000) as client:
+        with MongoClient(Config.MONGO_URI, serverSelectionTimeoutMS=8000) as client:
             client.admin.command('ping')
         return True, "Connected successfully to local MongoDB."
     except Exception as e:
@@ -263,7 +271,7 @@ def add_academic_session(session_name):
         return False, "Invalid session name."
     
     db = get_db()
-    if db.academic_sessions.find_one({"session_name": {"$regex": f"^{cleaned}$", "$options": "i"}}):
+    if db.academic_sessions.find_one({"session_name": {"$regex": f"^{re.escape(cleaned)}$", "$options": "i"}}):
         return False, f"Academic session '{cleaned}' already exists."
     
     max_order = 0

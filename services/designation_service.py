@@ -8,6 +8,7 @@ Handles:
 - System Access Role Mapping & Validation
 """
 
+import re
 from datetime import datetime, timezone
 from bson.objectid import ObjectId
 from database import get_db, to_object_id
@@ -180,7 +181,7 @@ def add_custom_designation(department_id, category, designation_name, created_by
     existing_custom = db.custom_designations.find_one({
         "department_id": dept_oid,
         "category": category,
-        "designation_name": {"$regex": f"^{cleaned_name}$", "$options": "i"}
+        "designation_name": {"$regex": f"^{re.escape(cleaned_name)}$", "$options": "i"}
     })
     if existing_custom:
         return False, None, f"Custom designation '{cleaned_name}' already exists in this department under {category}."

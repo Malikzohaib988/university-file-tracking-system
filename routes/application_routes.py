@@ -10,9 +10,10 @@ from config import Config
 from database import get_db, to_object_id
 from services.pagination_service import parse_pagination_params, paginate_cursor
 from services.security_utils import (
-    ALLOWED_APP_DOC_EXTENSIONS, validate_and_save_upload,
-    safe_resolve_upload_path, escape_regex
+    ALLOWED_APP_DOC_EXTENSIONS, escape_regex, is_safe_redirect_url
 )
+from services.file_storage import save_uploaded_file, delete_uploaded_file, serve_uploaded_file
+from services.url_crypto import encrypt_url_id
 from services.audit_service import log_audit_event
 from services.notification_service import (
     get_user_notifications, get_user_notifications_paginated,
@@ -95,16 +96,13 @@ def create():
 
         for f in uploaded_files:
             if f and f.filename and f.filename.strip():
-                ok_f, f_meta, f_err = validate_and_save_upload(
-                    f, upload_folder, ALLOWED_EXTENSIONS, MAX_FILE_SIZE, uid_oid, current_user.full_name
+                ok_f, f_meta, f_err = save_uploaded_file(
+                    f, upload_folder, ALLOWED_EXTENSIONS, MAX_FILE_SIZE, uid_oid, current_user.full_name, category="application"
                 )
                 if not ok_f:
                     # Clean up any previously saved files from this aborted request
                     for saved in attachments:
-                        try:
-                            os.remove(os.path.join(upload_folder, saved["filename"]))
-                        except OSError:
-                            pass
+                        delete_uploaded_file(saved, upload_folder)
                     flash(f_err, "danger")
                     return render_template("applications/create.html", departments=departments, subject=subject, body=body, remarks=remarks)
                 attachments.append(f_meta)
@@ -226,7 +224,7 @@ def assigned_to_me():
         status_filter=status_filter
     )
 
-@application_bp.route("/view/<app_id>")
+@application_bp.route("/view/<enc_app:app_id>")
 @login_required
 def view(app_id):
     """
@@ -317,7 +315,7 @@ def view(app_id):
         is_assigned_user=is_assigned_user
     )
 
-@application_bp.route("/comment/<app_id>", methods=["POST"])
+@application_bp.route("/comment/<enc_app:app_id>", methods=["POST"])
 @login_required
 def post_comment(app_id):
     """Adds a comment to an application after verifying application access."""
@@ -352,7 +350,7 @@ def post_comment(app_id):
 
     return redirect(url_for("applications.view", app_id=clean_id))
 
-@application_bp.route("/process/<app_id>", methods=["POST"])
+@application_bp.route("/process/<enc_app:app_id>", methods=["POST"])
 @login_required
 def process_task(app_id):
     """Assigned Faculty or Staff records processing notes."""
@@ -371,7 +369,7 @@ def process_task(app_id):
 
     return redirect(url_for("applications.view", app_id=app_id))
 
-@application_bp.route("/forward-to-member/<app_id>", methods=["POST"])
+@application_bp.route("/forward-to-member/<enc_app:app_id>", methods=["POST"])
 @login_required
 def forward_to_colleague(app_id):
     """
@@ -393,7 +391,7 @@ def forward_to_colleague(app_id):
         flash(msg, "danger")
     return redirect(url_for("applications.view", app_id=app_id))
 
-@application_bp.route("/send-to-hod/<app_id>", methods=["POST"])
+@application_bp.route("/send-to-hod/<enc_app:app_id>", methods=["POST"])
 @login_required
 def send_to_hod(app_id):
     """
@@ -410,7 +408,7 @@ def send_to_hod(app_id):
         flash(msg, "danger")
     return redirect(url_for("applications.view", app_id=app_id))
 
-@application_bp.route("/download/<app_id>/<filename>")
+@application_bp.route("/download/<enc_app:app_id>/<filename>")
 @login_required
 def download_attachment(app_id, filename):
     """
@@ -436,16 +434,13 @@ def download_attachment(app_id, filename):
         )
         abort(403, description="You are not authorized to download attachments from this application.")
 
-    valid_files = {att.get("filename") for att in (app_doc.get("attachments") or []) if att.get("filename")}
-    if filename not in valid_files:
+    file_meta = next((att for att in (app_doc.get("attachments") or []) if att.get("filename") == filename), None)
+    if not file_meta:
         abort(404)
 
     base_upload_dir = current_app.config.get("UPLOAD_BASE_DIR") or os.path.join(current_app.root_path, "static", "uploads")
     upload_folder = os.path.join(base_upload_dir, "applications")
-    safe_name = safe_resolve_upload_path(upload_folder, filename)
-    if not safe_name:
-        abort(404)
-    return send_from_directory(upload_folder, safe_name, as_attachment=True)
+    return serve_uploaded_file(file_meta, upload_folder, as_attachment=True, download_name=file_meta.get("original_name") or filename)
 
 # =============================================================================
 # PERSISTENT NOTIFICATION ROUTES (Application & News)
@@ -467,10 +462,10 @@ def api_notifications():
     items = []
     for n in notifs:
         items.append({
-            "id": str(n["_id"]),
+            "id": encrypt_url_id(n["_id"], purpose="notif"),
             "title": n.get("title"),
             "message": n.get("message"),
-            "link": n.get("link"),
+            "link": url_for("applications.open_notification", notif_id=n["_id"]),
             "category": n.get("category", "application"),
             "priority": n.get("priority", "Normal"),
             "is_read": bool(n.get("is_read", False)),
@@ -481,7 +476,7 @@ def api_notifications():
         "unread_count": unread_count
     })
 
-@application_bp.route("/notifications/open/<notif_id>")
+@application_bp.route("/notifications/open/<enc_notif:notif_id>")
 @login_required
 def open_notification(notif_id):
     """
@@ -513,18 +508,24 @@ def open_notification(notif_id):
     res_type = notif.get("resource_type") or notif.get("category") or ""
     res_id = notif.get("resource_id") or ""
 
-    # Target Resource Authorization Check before revealing / redirecting
+    destination = None
+    # Target Resource Authorization Check before revealing / redirecting (always emit encrypted URLs)
     if res_type == "application" or link.startswith("/applications/view/"):
         target_app_id = (res_id or link.split("/applications/view/")[-1]).strip().upper()
         app_doc = db.applications.find_one({"application_id": target_app_id})
         if not app_doc or not can_access_application(app_doc, current_user):
             abort(403, description="You are not authorized to access the linked application.")
+        destination = url_for("applications.view", app_id=target_app_id)
     elif res_type == "news" or link.startswith("/news/view/"):
         target_news_id = (res_id or link.split("/news/view/")[-1]).strip().upper()
         news_doc = db.news.find_one({"news_id": target_news_id})
         from services.news_service import can_user_view_news
         if not news_doc or not can_user_view_news(news_doc, current_user):
             abort(403, description="You are not authorized to access the linked announcement.")
+        destination = url_for("news.view", news_id=target_news_id)
+    elif link.startswith("/official-notifications/view/"):
+        target_on_id = (res_id or link.split("/official-notifications/view/")[-1]).strip().upper()
+        destination = url_for("official_notifications.view", notification_id=target_on_id)
 
     mark_notification_as_read(nid, user_id=uid)
     log_audit_event(
@@ -537,10 +538,11 @@ def open_notification(notif_id):
         remarks=notif.get("title", "")
     )
 
-    destination = link if (link and link.startswith("/") and not link.startswith("//")) else url_for("applications.notifications_page")
+    if not destination:
+        destination = link if is_safe_redirect_url(link) else url_for("applications.notifications_page")
     return redirect(destination)
 
-@application_bp.route("/api/notifications/read/<notif_id>", methods=["POST"])
+@application_bp.route("/api/notifications/read/<enc_notif:notif_id>", methods=["POST"])
 @login_required
 def api_read_notification(notif_id):
     """Marks a single notification as read (ownership enforced) and returns updated backend unread count."""
@@ -556,7 +558,7 @@ def api_read_notification(notif_id):
     unread_count = get_unread_notification_count(current_user.id)
     return jsonify({"success": success, "unread_count": unread_count})
 
-@application_bp.route("/api/notifications/unread/<notif_id>", methods=["POST"])
+@application_bp.route("/api/notifications/unread/<enc_notif:notif_id>", methods=["POST"])
 @login_required
 def api_unread_notification(notif_id):
     """Marks a single notification back as unread (ownership enforced) and returns updated backend unread count."""
@@ -676,7 +678,7 @@ def search_page():
     )
 
 
-@application_bp.route("/member/<user_id>")
+@application_bp.route("/member/<enc_user:user_id>")
 @login_required
 def member_profile(user_id):
     """
