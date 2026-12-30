@@ -206,7 +206,7 @@ def add_department():
 
     return render_template("super_admin/department_form.html", is_edit=False, hods=get_unassigned_hods())
 
-@super_admin_bp.route("/departments/edit/<dept_id>", methods=["GET", "POST"])
+@super_admin_bp.route("/departments/edit/<enc_dept:dept_id>", methods=["GET", "POST"])
 @super_admin_required
 def edit_department(dept_id):
     """Edits an existing department and manages its HOD assignment."""
@@ -275,7 +275,7 @@ def edit_department(dept_id):
         hods=get_eligible_hods(dept["_id"])
     )
 
-@super_admin_bp.route("/departments/view/<dept_id>")
+@super_admin_bp.route("/departments/view/<enc_dept:dept_id>")
 @super_admin_required
 def view_department(dept_id):
     """View details of a specific department with enrolled faculty, staff, students, and HOD history."""
@@ -309,7 +309,7 @@ def view_department(dept_id):
         hod_history=hod_history_list
     )
 
-@super_admin_bp.route("/departments/toggle/<dept_id>", methods=["POST"])
+@super_admin_bp.route("/departments/toggle/<enc_dept:dept_id>", methods=["POST"])
 @super_admin_required
 def toggle_department(dept_id):
     """Soft activate or deactivate a department."""
@@ -462,7 +462,7 @@ def add_hod():
 
     return render_template("super_admin/hod_form.html", is_edit=False, departments=departments)
 
-@super_admin_bp.route("/hods/edit/<user_id>", methods=["GET", "POST"])
+@super_admin_bp.route("/hods/edit/<enc_user:user_id>", methods=["GET", "POST"])
 @super_admin_required
 def edit_hod(user_id):
     """Edits HOD details and designation."""
@@ -516,7 +516,7 @@ def edit_hod(user_id):
 
     return render_template("super_admin/hod_form.html", is_edit=True, hod=hod, faculty=fac, departments=departments)
 
-@super_admin_bp.route("/hods/replace/<dept_id>", methods=["GET", "POST"])
+@super_admin_bp.route("/hods/replace/<enc_dept:dept_id>", methods=["GET", "POST"])
 @super_admin_required
 def replace_hod(dept_id):
     """
@@ -581,7 +581,7 @@ def hod_history():
         dept_filter=dept_filter
     )
 
-@super_admin_bp.route("/hods/toggle/<user_id>", methods=["POST"])
+@super_admin_bp.route("/hods/toggle/<enc_user:user_id>", methods=["POST"])
 @super_admin_required
 def toggle_hod(user_id):
     """Activates or deactivates an HOD account."""
@@ -589,7 +589,7 @@ def toggle_hod(user_id):
     flash(msg, "success" if ok else "danger")
     return redirect(url_for("super_admin.hods"))
 
-@super_admin_bp.route("/hods/reset-password/<user_id>", methods=["POST"])
+@super_admin_bp.route("/hods/reset-password/<enc_user:user_id>", methods=["POST"])
 @super_admin_required
 def reset_hod_password(user_id):
     """Resets password for an HOD."""
@@ -672,17 +672,17 @@ def faculty():
 def add_faculty():
     abort(403, description="Super Admin is restricted from adding Faculty. Members are managed by each department's HOD and Department Admin.")
 
-@super_admin_bp.route("/faculty/edit/<fac_id>", methods=["GET", "POST"])
+@super_admin_bp.route("/faculty/edit/<enc_fac:fac_id>", methods=["GET", "POST"])
 @super_admin_required
 def edit_faculty(fac_id):
     abort(403, description="Super Admin is restricted from editing Faculty. Members are managed by each department's HOD and Department Admin.")
 
-@super_admin_bp.route("/faculty/toggle/<fac_id>", methods=["POST"])
+@super_admin_bp.route("/faculty/toggle/<enc_fac:fac_id>", methods=["POST"])
 @super_admin_required
 def toggle_faculty(fac_id):
     abort(403, description="Super Admin is restricted from modifying regular Faculty accounts.")
 
-@super_admin_bp.route("/faculty/reset-password/<fac_id>", methods=["POST"])
+@super_admin_bp.route("/faculty/reset-password/<enc_fac:fac_id>", methods=["POST"])
 @super_admin_required
 def reset_faculty_password(fac_id):
     abort(403, description="Super Admin cannot modify individual Faculty accounts directly.")
@@ -692,17 +692,17 @@ def reset_faculty_password(fac_id):
 def add_member_blocked():
     abort(403, description="Super Admin is restricted from adding regular department members. Only HOD or Department Admin may add Faculty, Staff, or Students.")
 
-@super_admin_bp.route("/members/edit/<user_id>", methods=["GET", "POST"])
+@super_admin_bp.route("/members/edit/<enc_user:user_id>", methods=["GET", "POST"])
 @super_admin_required
 def edit_member_blocked(user_id):
     abort(403, description="Super Admin cannot edit regular department members.")
 
-@super_admin_bp.route("/members/toggle/<user_id>", methods=["POST"])
+@super_admin_bp.route("/members/toggle/<enc_user:user_id>", methods=["POST"])
 @super_admin_required
 def toggle_member_blocked(user_id):
     abort(403, description="Super Admin cannot modify regular department members.")
 
-@super_admin_bp.route("/members/reset-password/<user_id>", methods=["POST"])
+@super_admin_bp.route("/members/reset-password/<enc_user:user_id>", methods=["POST"])
 @super_admin_required
 def reset_member_password_blocked(user_id):
     abort(403, description="Super Admin cannot reset passwords for regular department members.")
@@ -796,17 +796,17 @@ def students():
 def add_student():
     abort(403, description="Super Admin is restricted from adding students. Student registration belongs to the HOD and Department Admin.")
 
-@super_admin_bp.route("/students/edit/<stu_id>", methods=["GET", "POST"])
+@super_admin_bp.route("/students/edit/<enc_stu:stu_id>", methods=["GET", "POST"])
 @super_admin_required
 def edit_student(stu_id):
     abort(403, description="Super Admin is restricted from editing students. Student registration belongs to the HOD and Department Admin.")
 
-@super_admin_bp.route("/students/toggle/<stu_id>", methods=["POST"])
+@super_admin_bp.route("/students/toggle/<enc_stu:stu_id>", methods=["POST"])
 @super_admin_required
 def toggle_student(stu_id):
     abort(403, description="Super Admin is restricted from toggling individual student accounts.")
 
-@super_admin_bp.route("/students/reset-password/<stu_id>", methods=["POST"])
+@super_admin_bp.route("/students/reset-password/<enc_stu:stu_id>", methods=["POST"])
 @super_admin_required
 def reset_student_password(stu_id):
     abort(403, description="Super Admin cannot modify individual student accounts directly.")

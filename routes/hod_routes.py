@@ -135,7 +135,7 @@ def pending_approvals():
         search=search
     )
 
-@hod_bp.route("/decision/<app_id>", methods=["POST"])
+@hod_bp.route("/decision/<enc_app:app_id>", methods=["POST"])
 @hod_required
 def submit_decision(app_id):
     """Processes HOD decision: approve, reject, or return with optional confidential notes."""
@@ -206,7 +206,7 @@ def submit_decision(app_id):
 
     return redirect(url_for("applications.view", app_id=app_id))
 
-@hod_bp.route("/reopen/<app_id>", methods=["POST"])
+@hod_bp.route("/reopen/<enc_app:app_id>", methods=["POST"])
 @hod_required
 def reopen_app(app_id):
     """

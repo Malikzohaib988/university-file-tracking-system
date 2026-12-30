@@ -8,7 +8,8 @@ from pymongo import ASCENDING
 from config import Config
 from database import get_db
 from services.pagination_service import parse_pagination_params
-from services.security_utils import validate_and_save_upload, safe_resolve_upload_path
+from services.security_utils import safe_redirect_target
+from services.file_storage import save_uploaded_file, delete_uploaded_file, serve_uploaded_file
 from services.audit_service import log_audit_event
 from services.official_notification_service import (
     can_user_create_official_notification,
@@ -144,13 +145,14 @@ def create():
                 max_mb=int(Config.MAX_OFFICIAL_NOTIFICATION_SIZE / (1024 * 1024))
             )
 
-        ok_file, pdf_meta, file_err = validate_and_save_upload(
+        ok_file, pdf_meta, file_err = save_uploaded_file(
             file_storage=pdf_storage,
             upload_dir=_get_official_notifications_upload_dir(),
             allowed_extensions={"pdf"},
             max_size_bytes=Config.MAX_OFFICIAL_NOTIFICATION_SIZE,
             uploader_id=current_user.id,
-            uploader_name=current_user.full_name
+            uploader_name=current_user.full_name,
+            category="official_notification"
         )
         if not ok_file:
             flash(file_err or "Invalid PDF file.", "danger")
@@ -171,12 +173,7 @@ def create():
         )
         if not ok:
             # Clean up uploaded orphan file if DB creation validation failed
-            try:
-                saved_path = os.path.join(_get_official_notifications_upload_dir(), pdf_meta["filename"])
-                if os.path.isfile(saved_path):
-                    os.remove(saved_path)
-            except OSError:
-                pass
+            delete_uploaded_file(pdf_meta, _get_official_notifications_upload_dir())
             flash(err or "Failed to publish Official Notification.", "danger")
             return render_template(
                 "official_notifications/create.html",
@@ -198,7 +195,7 @@ def create():
     )
 
 
-@official_notifications_bp.route("/view/<notification_id>")
+@official_notifications_bp.route("/view/<enc_off_notif:notification_id>")
 @login_required
 def view(notification_id):
     """Dedicated Official Notification detail & embedded original PDF viewer page."""
@@ -227,7 +224,7 @@ def view(notification_id):
     )
 
 
-@official_notifications_bp.route("/file/<notification_id>")
+@official_notifications_bp.route("/file/<enc_off_notif:notification_id>")
 @login_required
 def view_pdf_inline(notification_id):
     """Streams the original uploaded PDF inline inside the browser viewer."""
@@ -250,21 +247,10 @@ def view_pdf_inline(notification_id):
 
     pdf_meta = notif.get("pdf_file") or {}
     upload_dir = _get_official_notifications_upload_dir()
-    safe_name = safe_resolve_upload_path(upload_dir, pdf_meta.get("filename"))
-    if not safe_name:
-        abort(404)
-
-    resp = send_from_directory(
-        upload_dir,
-        safe_name,
-        as_attachment=False,
-        mimetype="application/pdf"
-    )
-    resp.headers["X-Content-Type-Options"] = "nosniff"
-    return resp
+    return serve_uploaded_file(pdf_meta, upload_dir, as_attachment=False, mimetype="application/pdf")
 
 
-@official_notifications_bp.route("/download/<notification_id>")
+@official_notifications_bp.route("/download/<enc_off_notif:notification_id>")
 @login_required
 def download(notification_id):
     """Downloads the original uploaded PDF file after backend authorization checks."""
@@ -287,11 +273,6 @@ def download(notification_id):
 
     pdf_meta = notif.get("pdf_file") or {}
     upload_dir = _get_official_notifications_upload_dir()
-    safe_name = safe_resolve_upload_path(upload_dir, pdf_meta.get("filename"))
-    if not safe_name:
-        flash("PDF document could not be located on server storage.", "danger")
-        return redirect(url_for("official_notifications.view", notification_id=clean_id))
-
     log_audit_event(
         action="official_notification_downloaded",
         resource_type="official_notification",
@@ -303,16 +284,10 @@ def download(notification_id):
     )
 
     download_name = pdf_meta.get("original_name") or f"{clean_id}.pdf"
-    return send_from_directory(
-        upload_dir,
-        safe_name,
-        as_attachment=True,
-        download_name=download_name,
-        mimetype="application/pdf"
-    )
+    return serve_uploaded_file(pdf_meta, upload_dir, as_attachment=True, download_name=download_name, mimetype="application/pdf")
 
 
-@official_notifications_bp.route("/edit/<notification_id>", methods=["GET", "POST"])
+@official_notifications_bp.route("/edit/<enc_off_notif:notification_id>", methods=["GET", "POST"])
 @login_required
 def edit(notification_id):
     """Edit metadata (and optionally replace PDF while preserving existing PDF if omitted)."""
@@ -335,13 +310,14 @@ def edit(notification_id):
         new_pdf_meta = None
         pdf_storage = request.files.get("pdf_file")
         if pdf_storage and pdf_storage.filename and pdf_storage.filename.strip():
-            ok_file, new_pdf_meta, file_err = validate_and_save_upload(
+            ok_file, new_pdf_meta, file_err = save_uploaded_file(
                 file_storage=pdf_storage,
                 upload_dir=_get_official_notifications_upload_dir(),
                 allowed_extensions={"pdf"},
                 max_size_bytes=Config.MAX_OFFICIAL_NOTIFICATION_SIZE,
                 uploader_id=current_user.id,
-                uploader_name=current_user.full_name
+                uploader_name=current_user.full_name,
+                category="official_notification"
             )
             if not ok_file:
                 flash(file_err or "Invalid replacement PDF file.", "danger")
@@ -362,12 +338,7 @@ def edit(notification_id):
         )
         if not ok:
             if new_pdf_meta:
-                try:
-                    p = os.path.join(_get_official_notifications_upload_dir(), new_pdf_meta["filename"])
-                    if os.path.isfile(p):
-                        os.remove(p)
-                except OSError:
-                    pass
+                delete_uploaded_file(new_pdf_meta, _get_official_notifications_upload_dir())
             flash(err or "Failed to update Official Notification.", "danger")
             return render_template(
                 "official_notifications/edit.html",
@@ -387,11 +358,11 @@ def edit(notification_id):
     )
 
 
-@official_notifications_bp.route("/archive/<notification_id>", methods=["POST"])
+@official_notifications_bp.route("/archive/<enc_off_notif:notification_id>", methods=["POST"])
 @login_required
 def toggle_archive(notification_id):
     """Archives or restores an Official Notification via CSRF-protected POST."""
     target_status = request.form.get("target_status", "archived").strip().lower()
     ok, msg = archive_official_notification(notification_id, current_user, target_status=target_status)
     flash(msg, "success" if ok else "danger")
-    return redirect(request.referrer or url_for("official_notifications.list_notifications"))
+    return redirect(safe_redirect_target(request.referrer, url_for("official_notifications.list_notifications"), request.host_url))

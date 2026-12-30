@@ -12,9 +12,8 @@ from services.pagination_service import parse_pagination_params
 from services.security_utils import (
     ALLOWED_NEWS_IMAGE_EXTENSIONS,
     ALLOWED_NEWS_DOC_EXTENSIONS,
-    validate_and_save_upload,
-    safe_resolve_upload_path
 )
+from services.file_storage import save_uploaded_file, delete_uploaded_file, serve_uploaded_file
 from services.audit_service import log_audit_event
 from services.news_service import (
     NEWS_CATEGORIES,
@@ -316,9 +315,9 @@ def create():
         featured_image = None
         img_file = request.files.get("featured_image")
         if img_file and img_file.filename and img_file.filename.strip():
-            ok_img, img_meta, img_err = validate_and_save_upload(
+            ok_img, img_meta, img_err = save_uploaded_file(
                 img_file, upload_dir, ALLOWED_NEWS_IMAGE_EXTENSIONS,
-                Config.MAX_NEWS_IMAGE_SIZE, uid_oid, current_user.full_name
+                Config.MAX_NEWS_IMAGE_SIZE, uid_oid, current_user.full_name, category="news_image"
             )
             if not ok_img:
                 flash(f"Featured Image Error: {img_err}", "danger")
@@ -335,11 +334,15 @@ def create():
         attachments = []
         for f in request.files.getlist("attachments"):
             if f and f.filename and f.filename.strip():
-                ok_f, f_meta, f_err = validate_and_save_upload(
+                ok_f, f_meta, f_err = save_uploaded_file(
                     f, upload_dir, ALLOWED_NEWS_DOC_EXTENSIONS,
-                    Config.MAX_NEWS_ATTACHMENT_SIZE, uid_oid, current_user.full_name
+                    Config.MAX_NEWS_ATTACHMENT_SIZE, uid_oid, current_user.full_name, category="news_attachment"
                 )
                 if not ok_f:
+                    for saved in attachments:
+                        delete_uploaded_file(saved, upload_dir)
+                    if featured_image:
+                        delete_uploaded_file(featured_image, upload_dir)
                     flash(f"Attachment Error: {f_err}", "danger")
                     return render_template(
                         "news/form.html", is_edit=False, categories=NEWS_CATEGORIES,
@@ -402,7 +405,7 @@ def create():
     )
 
 
-@news_bp.route("/view/<news_id>")
+@news_bp.route("/view/<enc_news:news_id>")
 @login_required
 def view(news_id):
     """Detailed Official News view enforcing backend object-level audience & department authorization."""
@@ -455,7 +458,7 @@ def view(news_id):
     )
 
 
-@news_bp.route("/edit/<news_id>", methods=["GET", "POST"])
+@news_bp.route("/edit/<enc_news:news_id>", methods=["GET", "POST"])
 @login_required
 def edit(news_id):
     """Edits an existing Official News item within backend authorization."""
@@ -498,9 +501,9 @@ def edit(news_id):
         new_featured_image = None
         img_file = request.files.get("featured_image")
         if img_file and img_file.filename and img_file.filename.strip():
-            ok_img, img_meta, img_err = validate_and_save_upload(
+            ok_img, img_meta, img_err = save_uploaded_file(
                 img_file, upload_dir, ALLOWED_NEWS_IMAGE_EXTENSIONS,
-                Config.MAX_NEWS_IMAGE_SIZE, uid_oid, current_user.full_name
+                Config.MAX_NEWS_IMAGE_SIZE, uid_oid, current_user.full_name, category="news_image"
             )
             if not ok_img:
                 flash(f"Featured Image Error: {img_err}", "danger")
@@ -510,11 +513,13 @@ def edit(news_id):
         new_attachments = []
         for f in request.files.getlist("attachments"):
             if f and f.filename and f.filename.strip():
-                ok_f, f_meta, f_err = validate_and_save_upload(
+                ok_f, f_meta, f_err = save_uploaded_file(
                     f, upload_dir, ALLOWED_NEWS_DOC_EXTENSIONS,
-                    Config.MAX_NEWS_ATTACHMENT_SIZE, uid_oid, current_user.full_name
+                    Config.MAX_NEWS_ATTACHMENT_SIZE, uid_oid, current_user.full_name, category="news_attachment"
                 )
                 if not ok_f:
+                    for saved in new_attachments:
+                        delete_uploaded_file(saved, upload_dir)
                     flash(f"Attachment Error: {f_err}", "danger")
                     return redirect(url_for("news.edit", news_id=clean_id))
                 new_attachments.append(f_meta)
@@ -557,7 +562,7 @@ def edit(news_id):
     )
 
 
-@news_bp.route("/submit/<news_id>", methods=["POST"])
+@news_bp.route("/submit/<enc_news:news_id>", methods=["POST"])
 @login_required
 def submit(news_id):
     ok, msg = submit_news_for_approval(news_id.strip().upper(), current_user)
@@ -565,7 +570,7 @@ def submit(news_id):
     return redirect(url_for("news.view", news_id=news_id.strip().upper()))
 
 
-@news_bp.route("/review/<news_id>", methods=["POST"])
+@news_bp.route("/review/<enc_news:news_id>", methods=["POST"])
 @login_required
 def review(news_id):
     """HOD approves/rejects/requests changes for a pending submission."""
@@ -591,7 +596,7 @@ def review(news_id):
     return redirect(url_for("news.view", news_id=clean_id))
 
 
-@news_bp.route("/pin/<news_id>", methods=["POST"])
+@news_bp.route("/pin/<enc_news:news_id>", methods=["POST"])
 @login_required
 def pin(news_id):
     ok, msg = toggle_news_pin(news_id.strip().upper(), current_user)
@@ -599,7 +604,7 @@ def pin(news_id):
     return redirect(url_for("news.view", news_id=news_id.strip().upper()))
 
 
-@news_bp.route("/status/<news_id>", methods=["POST"])
+@news_bp.route("/status/<enc_news:news_id>", methods=["POST"])
 @login_required
 def update_status(news_id):
     target_status = request.form.get("target_status", "").strip().lower()
@@ -608,7 +613,7 @@ def update_status(news_id):
     return redirect(url_for("news.view", news_id=news_id.strip().upper()))
 
 
-@news_bp.route("/download/<news_id>/<filename>")
+@news_bp.route("/download/<enc_news:news_id>/<filename>")
 @login_required
 def download_attachment(news_id, filename):
     """Authorized attachment / image download endpoint verifying audience access & ownership."""
@@ -627,20 +632,16 @@ def download_attachment(news_id, filename):
         )
         abort(403, description="You are not authorized to access attachments for this announcement.")
 
-    allowed_files = {a.get("filename") for a in (news_doc.get("attachments") or []) if a.get("filename")}
-    if news_doc.get("featured_image") and news_doc["featured_image"].get("filename"):
-        allowed_files.add(news_doc["featured_image"]["filename"])
+    file_meta = next((a for a in (news_doc.get("attachments") or []) if a.get("filename") == filename), None)
+    if not file_meta and news_doc.get("featured_image") and news_doc["featured_image"].get("filename") == filename:
+        file_meta = news_doc["featured_image"]
 
-    if filename not in allowed_files:
+    if not file_meta:
         abort(404)
 
     upload_dir = _get_news_upload_dir()
-    safe_name = safe_resolve_upload_path(upload_dir, filename)
-    if not safe_name:
-        abort(404)
-
     as_attach = request.args.get("inline", "0") != "1"
-    return send_from_directory(upload_dir, safe_name, as_attachment=as_attach)
+    return serve_uploaded_file(file_meta, upload_dir, as_attachment=as_attach, download_name=file_meta.get("original_name") or filename)
 
 
 @news_bp.route("/api/feed")

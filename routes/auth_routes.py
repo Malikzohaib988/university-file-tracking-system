@@ -4,6 +4,7 @@ from config import Config
 from database import get_db, to_object_id
 from auth import User, verify_password, hash_password
 from services.validation import validate_password
+from services.security_utils import is_safe_redirect_url
 from services.account_service import utc_now
 from services.session_service import (
     create_user_session, invalidate_current_session,
@@ -164,8 +165,8 @@ def login():
             
         # Redirect to intended relative URL or role dashboard (open-redirect safe)
         next_page = request.args.get("next", "")
-        if next_page and next_page.startswith("/") and not next_page.startswith("//"):
-            return redirect(next_page)
+        if is_safe_redirect_url(next_page):
+            return redirect(next_page.strip())
             
         return redirect_to_role_dashboard(user.role)
         
